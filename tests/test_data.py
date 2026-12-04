@@ -61,3 +61,21 @@ def test_split_is_customer_disjoint_and_stratified():
     assert split.index.is_unique
     rates = y.groupby(split).mean()
     assert np.allclose(rates, 0.1, atol=0.01)
+
+
+def test_features_and_metrics():
+    from ptd.features import FEATURE_TEXT, extract_features
+    from ptd.metrics import evaluate, map_at_k
+
+    rng = np.random.default_rng(4)
+    dates = pd.date_range("2015-11-02", periods=364)
+    X = rng.uniform(5, 10, (20, 364))
+    X[0, 200:] *= 0.3  # sustained drop
+    F = extract_features(X, dates, np.ones(364), np.zeros(364, bool))
+    assert set(F.columns) <= set(FEATURE_TEXT)
+    assert np.isfinite(F.to_numpy()).all()
+    assert F.max_sustained_drop.idxmax() == 0
+    y = np.array([1, 0, 0, 1])
+    assert map_at_k(y, np.array([0.9, 0.1, 0.2, 0.8]), 2) == 1.0
+    r = evaluate(y, np.array([0.9, 0.1, 0.2, 0.8]), 0.5)
+    assert r["precision"] == 1.0 and r["recall"] == 1.0

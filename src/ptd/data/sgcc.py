@@ -9,8 +9,10 @@ Cleaning steps
 2. Keep a fixed window of whole weeks (default 52 weeks ending 2016-10-30),
    because many customers have no data in 2014.
 3. Drop customers whose missing share in the window is above a threshold.
-4. Fill short gaps (up to ``max_gap`` days) by linear interpolation, then fill
-   the remaining gaps with 0 and keep a missing mask.
+4. Fill short gaps (up to ``max_gap`` days) by linear interpolation. Fill
+   longer gaps with the customer's own median, not 0, so that a data outage
+   never looks like a meter reading zero (which is a theft signal). The
+   missing mask is kept separately.
 5. Cap extreme readings per customer at mean + k * std (k = 3 by default),
    computed on that customer's own observed readings.
 6. Split customers (not days) into train / val / test, stratified by FLAG,
@@ -112,7 +114,7 @@ def clean(df: pd.DataFrame, cfg: CleanConfig) -> tuple[pd.DataFrame, pd.DataFram
     x = interpolate_short_gaps(x, cfg.max_gap)
     stats["missing_share_after_interp"] = float(x.isna().values.mean())
     x = cap_outliers(x, cfg.cap_k)
-    x = x.fillna(0.0)
+    x = x.T.fillna(x.median(axis=1, skipna=True)).T.fillna(0.0)
     assert (x.values >= 0).all()
     return x, mask, y, stats
 

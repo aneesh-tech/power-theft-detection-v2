@@ -14,7 +14,7 @@ public mirror at github.com/henryRDlab/ElectricityTheftDetection.
 | Use the last **52 full weeks** (2015-11-02 .. 2016-10-30, 364 days) | 34% of customers are more than 30% empty over the full period, mostly because they have no 2014 data. Over the last year only 1.3% are. Whole weeks let the CNN use a 52 x 7 matrix. |
 | Drop customers with more than **30% missing** days in the window | 41,815 kept (3,466 thieves, 8.3%). |
 | Add back calendar days missing from the raw file | the raw file has 1,034 of 1,035 days. |
-| Fill gaps of up to **3 days** by linear interpolation; longer gaps become 0 and are recorded in a missing mask | 8.0% of cells missing before, 7.4% after interpolation. |
+| Fill gaps of up to **3 days** by linear interpolation; fill longer gaps with the customer's **own median**, and record all gaps in a missing mask | 8.0% of cells missing before, 7.4% after interpolation. Filling with 0 would make data outages look like a meter reading zero, which is itself a theft signal. Late December 2015 had a data outage affecting about 43% of customers for two weeks, so this matters. |
 | Cap each customer's readings at **mean + 3 std** of their own data | removes meter glitches (the raw maximum is 800,003 kWh/day). |
 | **Customer-level** stratified split 70 / 15 / 15 (seed 42) | no customer is in two splits, so no leakage. |
 
