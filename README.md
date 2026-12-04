@@ -20,7 +20,99 @@ vacations.
 | 5 | Dashboard (React + Leaflet map), PDF reports, notifications, BESCOM bill estimate | done |
 | 6 | Learning from inspector verdicts, size-fairness check ([report](reports/FEEDBACK.md)) | done |
 
-## Quick start
+## Run the dashboard on your computer
+
+You do **not** need the dataset or any training to open the dashboard: a ready-made simulated area
+(`demo/`) is in the repo, and the server uses it when `data/` is empty.
+
+**1. Install these once**
+
+- Python 3.11 or 3.12 (on Windows, tick "Add python.exe to PATH" in the installer)
+- Node.js 20 LTS or newer (comes with npm)
+- Git
+
+Check them in a terminal (PowerShell on Windows, Terminal on Mac): `python --version`, `node --version`, `git --version`.
+On Mac, use `python3` wherever this guide says `python`.
+
+**2. Get the code**
+
+```bash
+git clone https://github.com/aneesh-tech/power-theft-detection-v2.git
+cd power-theft-detection-v2
+```
+
+The repo is private, so Git will ask you to sign in to GitHub the first time.
+
+**3. Make a Python environment and install the packages** (one time, a few minutes)
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-app.txt
+```
+
+Mac / Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-app.txt
+```
+
+You'll see `(.venv)` at the start of the prompt when it is active. Activate it again each time you open a new terminal.
+
+**4. Build the dashboard pages** (one time, and again after changing anything in `frontend/`)
+
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+**5. Start the server** (same command on every system, from the repo folder, with `.venv` active)
+
+```bash
+python -m uvicorn --app-dir src ptd.api.app:app --port 8000
+```
+
+Leave this terminal open. Stop the server with Ctrl+C.
+
+**6. Open the dashboard:** http://localhost:8000
+
+| Who | Username | Password |
+|---|---|---|
+| Admin (everything, plus Play / Reset) | admin | admin123 |
+| Inspector (sees one transformer zone; inspector1 to inspector4) | inspector1 | inspect123 |
+| A household | c-TF1-S1-H01 (any house id, e.g. c-TF3-S2-H07) | consumer123 |
+
+Log in as admin and press **Play** or **+1 week**. The simulated year starts on 3 Nov 2025, so alerts show
+up after a few simulated weeks. Press the ↺ button to start the year again.
+
+**Common problems**
+
+| What you see | Fix |
+|---|---|
+| `python` is not recognised (Windows) | Reinstall Python with "Add to PATH" ticked, or use `py` instead of `python`. |
+| `Activate.ps1 cannot be loaded because running scripts is disabled` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again. |
+| `ModuleNotFoundError` when starting | The environment is not active (no `(.venv)` in the prompt), or step 3 did not finish. |
+| Page says "dashboard has not been built yet" | Do step 4, then restart the server. |
+| `address already in use` / port 8000 busy | Use another port: `--port 8010`, then open http://localhost:8010. |
+| The map shows houses but no streets | The map tiles come from OpenStreetMap, so you need internet. |
+| "database disk image is malformed" | Stop the server, delete `data/ptd.db`, `data/ptd.db-wal` and `data/ptd.db-shm`, start again (a fresh copy of the demo is made). |
+| Want a clean start | Same as above: delete the three `data/ptd.db*` files. |
+
+**Optional extras**
+
+- Telegram alerts: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` before starting the server.
+- Rebuilding everything from the real dataset (models, reports, a new simulated area) needs `pip install -r
+  requirements.txt` (includes PyTorch) and the full pipeline in **Quick start** below (about 10 minutes).
+- While editing the frontend: keep the server running and use `cd frontend && npm run dev`, then open
+  http://localhost:5173 (changes appear without rebuilding).
+
+## Quick start (full pipeline from the real dataset)
 
 ```bash
 pip install -r requirements.txt

@@ -1,7 +1,7 @@
 """FastAPI backend for the dashboard.
 
 Run:  uvicorn ptd.api.app:app --reload   (with src/ on PYTHONPATH)
-Env:  PTD_DB (default data/ptd.db), PTD_SIM_DIR (default data/processed/sim),
+Env:  PTD_DB (default data/ptd.db), PTD_SIM_DIR (default data/processed/sim; both fall back to demo/),
       PTD_INGEST_KEY (enables POST /api/ingest for real meters),
       TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (optional alerts),
       PTD_TARIFF_AVG (average Rs per unit used for loss in rupees, default 7.5)
@@ -30,6 +30,15 @@ from .engine import Replay
 ROOT = Path(__file__).resolve().parents[3]
 DB_PATH = Path(os.environ.get("PTD_DB", ROOT / "data/ptd.db"))
 SIM_DIR = Path(os.environ.get("PTD_SIM_DIR", ROOT / "data/processed/sim"))
+# Ready-made demo (demo/ in git): lets the dashboard run without the dataset or the training pipeline.
+DEMO = ROOT / "demo"
+if not SIM_DIR.exists() and "PTD_SIM_DIR" not in os.environ and (DEMO / "sim").exists():
+    SIM_DIR = DEMO / "sim"
+if not DB_PATH.exists() and "PTD_DB" not in os.environ and (DEMO / "ptd.db").exists():
+    import shutil
+
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(DEMO / "ptd.db", DB_PATH)  # work on a copy, the demo file stays clean
 RESULTS = ROOT / "reports/results.json"
 FEEDBACK_STUDY = ROOT / "reports/feedback.json"
 TARIFF_AVG = float(os.environ.get("PTD_TARIFF_AVG", "7.5"))
@@ -587,3 +596,12 @@ if FRONTEND.exists():
         if path and f.is_file() and FRONTEND.resolve() in f.parents:
             return FileResponse(f)
         return FileResponse(FRONTEND / "index.html")
+else:
+    from fastapi.responses import HTMLResponse
+
+    @app.get("/", include_in_schema=False)
+    def not_built():
+        return HTMLResponse("<h2>The API is running, but the dashboard has not been built yet.</h2>"
+                            "<p>In a second terminal run: <code>cd frontend</code>, <code>npm install</code>, "
+                            "<code>npm run build</code>, then restart this server and reload the page.</p>"
+                            "<p>API docs: <a href='/docs'>/docs</a></p>")

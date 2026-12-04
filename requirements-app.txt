@@ -1,0 +1,13 @@
+# Just what the dashboard needs (no PyTorch). For the full training pipeline use requirements.txt.
+numpy>=1.26
+pandas>=2.1
+pyarrow>=14
+scikit-learn>=1.4
+scipy>=1.11
+matplotlib>=3.8
+xgboost>=2.0
+shap>=0.45
+fpdf2>=2.7
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pyjwt>=2.8
