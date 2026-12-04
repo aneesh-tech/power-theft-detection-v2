@@ -66,3 +66,20 @@ def test_roles(client):
     assert client.get("/api/alerts", headers=cons).status_code == 403
     assert client.post("/api/sim/reset", headers=insp).status_code == 403
     assert client.post("/api/tips", json={"description": "wire on pole"}, headers=cons).json()["ok"]
+
+
+def test_consumer_bill_and_reports(client):
+    adm = login(client, "admin", "admin123")
+    cons = login(client, "c-TF1-S1-H01", "consumer123")
+    b = client.get("/api/my/bill?month=2026-06", headers=cons).json()
+    assert b["units"] > 0 and b["status"] in {"fully_covered", "partly_covered", "above_cap", "not_enrolled"}
+    assert b["payment_url"].startswith("https://")
+    use = client.get("/api/my/usage", headers=cons).json()
+    assert use["series"] and use["tips"]
+    for url, hdr in [("/api/my/report.pdf?month=2026-06", cons), ("/api/reports/area.pdf", adm),
+                     ("/api/reports/house/TF1-S1-H01.pdf", adm)]:
+        r = client.get(url, headers=hdr)
+        assert r.status_code == 200 and r.content[:4] == b"%PDF", url
+    notes = client.get("/api/notifications", headers=cons).json()["items"]
+    assert notes and not any("theft" in n["title"].lower() for n in notes)
+    assert client.get("/api/reports/area.pdf", headers=cons).status_code == 403

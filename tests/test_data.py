@@ -108,3 +108,13 @@ def test_energy_balance_hook_vs_party():
     assert ("B", "sustained_leak") in kinds
     assert not any(e["segment_id"] == "A" for e in events)
     assert state.loc["B", days[130]] == 2
+
+
+def test_bill_rules():
+    from ptd.billing import compute_bill
+
+    b = compute_bill(120, 2, "2026-06", 150)
+    assert round(b.fixed, 2) == 300 and round(b.energy, 2) == 696 and b.payable == 0 and b.status == "fully_covered"
+    assert compute_bill(170, 2, "2026-06", 150).status == "partly_covered"
+    assert compute_bill(250, 2, "2026-06", 150).payable == compute_bill(250, 2, "2026-06", 150).gross
+    assert compute_bill(120, 2, "2026-04", 150).true_up == 0  # true-up starts May 2026

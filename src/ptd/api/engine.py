@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from ..billing import compute_bill
 from .db import get_kv, set_kv
 from .notify import Notifier
 
@@ -71,6 +72,7 @@ class Replay:
         new_alerts = []
         new_alerts += self._segment_alerts(d, day)
         new_alerts += self._house_alerts(d, day)
+        self._consumer_notices(d, day)
         set_kv(c, "day_index", d)
         c.commit()
         return {"day_index": d, "day": day, "new_alerts": new_alerts}
@@ -140,6 +142,51 @@ class Replay:
 
     def house_seg(self, house: str) -> str:
         return self.con.execute("SELECT segment_id FROM houses WHERE id=?", (house,)).fetchone()["segment_id"]
+
+    # ------------------------------------------------------ consumer notices
+    def _consumer_notices(self, d: int, day: str) -> None:
+        """Helpful usage and bill notices for consumers. Never theft alerts."""
+        c = self.con
+        month = day[:7]
+        last_of_month = d + 1 >= len(self.days) or self.days[d + 1][:7] != month
+        houses = c.execute("SELECT id, sanctioned_kw, gj_entitlement FROM houses").fetchall()
+        notes = []
+        mtd = dict(c.execute("SELECT house_id, SUM(kwh) FROM readings WHERE substr(day,1,7)=? GROUP BY house_id",
+                             (month,)).fetchall())
+        days_so_far = int(day[8:10])
+        dim = pd.Period(month).days_in_month
+        for h in houses:
+            user = f"c-{h['id']}"
+            units = mtd.get(h["id"], 0.0)
+            ent = h["gj_entitlement"]
+            if last_of_month:
+                b = compute_bill(units, h["sanctioned_kw"], month, ent, days_in_period=days_so_far)
+                notes.append((user, f"Bill estimate for {month} is ready",
+                              f"{units:.0f} units, estimated amount Rs {b.payable:,.0f}"
+                              + (" (covered by Gruha Jyothi)" if b.status == "fully_covered" else ""),
+                              "/my/bill", "bill"))
+            elif ent and 10 <= days_so_far <= 25:
+                projected = units / days_so_far * dim
+                key = f"gj_warn:{h['id']}:{month}"
+                if projected > 0.9 * ent and get_kv(c, key) is None:
+                    set_kv(c, key, 1)
+                    notes.append((user, "You may cross your free Gruha Jyothi limit",
+                                  f"At this pace you will use about {projected:.0f} units this month; your free "
+                                  f"limit is {ent:.0f} units.", "/my/usage", "usage"))
+        if pd.Timestamp(day).dayofweek == 6 and d >= 35:  # Sundays: weekly usage check
+            wk = dict(c.execute("SELECT house_id, SUM(kwh) FROM readings WHERE day > date(?, '-7 day') AND day <= ? "
+                                "GROUP BY house_id", (day, day)).fetchall())
+            prev = dict(c.execute("SELECT house_id, SUM(kwh)/4.0 FROM readings WHERE day > date(?, '-35 day') AND "
+                                  "day <= date(?, '-7 day') GROUP BY house_id", (day, day)).fetchall())
+            for hid, w in wk.items():
+                p = prev.get(hid) or 0
+                if p > 0 and w > 1.5 * p:
+                    notes.append((f"c-{hid}", "Higher usage this week",
+                                  f"You used {w:.0f} units this week, {w / p - 1:.0%} more than your usual week. "
+                                  "If you had guests or a function, no action is needed.", "/my/usage", "usage"))
+        if notes:
+            c.executemany("INSERT INTO notifications(username, title, body, link, day, ts, kind) VALUES (?,?,?,?,?,?,?)",
+                          [(u, t, b, l, day, _now(), k) for u, t, b, l, k in notes])
 
     # ----------------------------------------------------------- notifications
     def _notify(self, a: dict) -> None:

@@ -1,0 +1,17 @@
+{
+  "name": "BESCOM domestic (LT-1), FY 2026-27",
+  "source": "KERC tariff order dated 27-03-2025 (MYT FY2025-26 to FY2027-28), LT-1 schedule; P&G surcharge per KERC order dated 18-03-2025; true-up per KERC APR order dated 17-04-2026",
+  "verify_note": "Estimate only. Electricity tax rate and the true-up treatment are approximations; check the latest BESCOM bill and KERC orders before relying on the amount.",
+  "valid_from": "2026-04-01",
+  "valid_to": "2027-03-31",
+  "fixed_charge_per_kw": 150.0,
+  "energy_slabs": [{"upto": null, "rate": 5.80}],
+  "pg_surcharge_per_unit": 0.35,
+  "true_up_per_unit": 0.56,
+  "true_up_from": "2026-05-01",
+  "true_up_to": "2027-04-30",
+  "electricity_tax_rate": 0.09,
+  "electricity_tax_on": ["fixed", "energy"],
+  "gruha_jyothi": {"cap_units": 200, "margin": 0.10, "new_connection_units": 53},
+  "payment_url": "https://bescom.karnataka.gov.in"
+}

@@ -17,9 +17,12 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from ..billing import SAVING_TIPS, compute_bill, load_tariff
+from . import reports
 from .auth import check_password, make_token, read_token
 from .db import connect, get_kv
 from .engine import Replay
@@ -431,6 +434,110 @@ def ingest(readings: list[Reading], x_api_key: str = Header(default="")):
         con().execute(f"INSERT OR REPLACE INTO {table} VALUES (?,?,?)", (r.meter_id, r.day, r.kwh))
     con().commit()
     return {"stored": len(readings)}
+
+
+# ----------------------------------------------------------------- consumer
+def consumer(u: dict = Depends(user)) -> dict:
+    if u["role"] != "consumer":
+        raise HTTPException(403, "consumers only")
+    return u
+
+
+def _usage(house_id: str, days: int = 90) -> dict:
+    data = house_series(house_id, days)
+    s = data["series"]
+    monthly = rows("SELECT substr(day,1,7) AS month, SUM(kwh) AS units FROM readings WHERE house_id=? "
+                   "GROUP BY month ORDER BY month", (house_id,))
+    tips = []
+    if len(s) >= 28:
+        recent = sum(r["kwh"] for r in s[-14:]) / 14
+        before = sum(r["kwh"] for r in s[-28:-14]) / 14
+        nb = [r["neighbours_avg"] for r in s[-28:] if r["neighbours_avg"]]
+        nb_avg = sum(nb) / len(nb) if nb else None
+        low_days = sorted(r["kwh"] for r in s[-28:])[:7]
+        if before and recent > 1.15 * before:
+            tips.append(SAVING_TIPS["rising"])
+        if nb_avg and min(low_days) > 0.8 * nb_avg:
+            tips.append(SAVING_TIPS["high_base"])
+        wk = [r["kwh"] for r in s[-28:] if __import__("datetime").date.fromisoformat(r["day"]).weekday() >= 5]
+        wd = [r["kwh"] for r in s[-28:] if __import__("datetime").date.fromisoformat(r["day"]).weekday() < 5]
+        if wk and wd and sum(wk) / len(wk) > 1.3 * sum(wd) / len(wd):
+            tips.append(SAVING_TIPS["weekend"])
+        compare = (f"Over the last 4 weeks you used {recent:.1f} units/day; similar homes nearby used "
+                   f"{nb_avg:.1f}.") if nb_avg else ""
+    else:
+        compare = ""
+    tips.append(SAVING_TIPS["default"])
+    return {**data, "monthly": monthly, "comparison": compare, "tips": tips}
+
+
+def _bill(house_id: str, month: str | None) -> tuple[dict, object]:
+    h = con().execute("SELECT * FROM houses WHERE id=?", (house_id,)).fetchone()
+    day = current_day()
+    if day is None:
+        raise HTTPException(409, "no data yet")
+    month = month or day[:7]
+    r = con().execute("SELECT SUM(kwh) AS u, COUNT(*) AS n FROM readings WHERE house_id=? AND substr(day,1,7)=?",
+                      (house_id, month)).fetchone()
+    units, n = r["u"] or 0.0, r["n"]
+    bill = compute_bill(units, h["sanctioned_kw"], month, h["gj_entitlement"], days_in_period=max(n, 1))
+    out = {"month": month, "days_counted": n, "lines": bill.lines(), "status": bill.status, "notes": bill.notes,
+           "units": units, "payable": bill.payable, "gross": bill.gross, "entitlement": bill.gruha_jyothi_entitlement}
+    if month == day[:7]:
+        import pandas as pd
+        dim = pd.Period(month).days_in_month
+        proj_units = units / max(n, 1) * dim
+        pb = compute_bill(proj_units, h["sanctioned_kw"], month, h["gj_entitlement"])
+        out["projection"] = {"units": proj_units, "payable": pb.payable, "status": pb.status}
+    t = load_tariff()
+    out["tariff"] = {"name": t["name"], "source": t["source"], "note": t["verify_note"]}
+    out["payment_url"] = t["payment_url"]
+    return out, bill
+
+
+@app.get("/api/my/usage")
+def my_usage(days: int = 90, u: dict = Depends(consumer)):
+    return _usage(u["house_id"], days)
+
+
+@app.get("/api/my/bill")
+def my_bill(month: str | None = None, u: dict = Depends(consumer)):
+    return _bill(u["house_id"], month)[0]
+
+
+@app.get("/api/my/months")
+def my_months(u: dict = Depends(consumer)):
+    return [r["m"] for r in rows("SELECT DISTINCT substr(day,1,7) AS m FROM readings WHERE house_id=? ORDER BY m DESC",
+                                 (u["house_id"],))]
+
+
+def _pdf(data: bytes, name: str) -> Response:
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/my/report.pdf")
+def my_report(month: str | None = None, u: dict = Depends(consumer)):
+    info, bill = _bill(u["house_id"], month)
+    use = _usage(u["house_id"], 400)
+    use["series"] = [r for r in use["series"] if r["day"].startswith(info["month"])]
+    return _pdf(reports.consumer_report(u["house_id"], info["month"], use, bill),
+                f"bill-{u['house_id']}-{info['month']}.pdf")
+
+
+# ------------------------------------------------------------------ reports
+@app.get("/api/reports/area.pdf")
+def area_pdf(u: dict = Depends(admin)):
+    ov = overview(30, u)
+    if ov.get("day") is None:
+        raise HTTPException(409, "no data yet")
+    al = alerts("open", None, None, 1, 200, u)["items"]
+    area = json.loads(get_kv(con(), "area", "{}")).get("area", "")
+    return _pdf(reports.area_report(ov, al, area), f"area-report-{ov['day']}.pdf")
+
+
+@app.get("/api/reports/house/{house_id}.pdf")
+def house_pdf(house_id: str, u: dict = Depends(staff)):
+    return _pdf(reports.house_report(house(house_id, 120, u)), f"house-{house_id}.pdf")
 
 
 # ----------------------------------------------------------- static frontend

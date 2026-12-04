@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS transformers (id TEXT PRIMARY KEY, lat REAL, lon REAL
 CREATE TABLE IF NOT EXISTS segments (id TEXT PRIMARY KEY, transformer_id TEXT, path TEXT);
 CREATE TABLE IF NOT EXISTS houses (
     id TEXT PRIMARY KEY, segment_id TEXT, transformer_id TEXT, lat REAL, lon REAL,
-    sanctioned_kw REAL DEFAULT 2.0, truth TEXT);
+    sanctioned_kw REAL DEFAULT 2.0, truth TEXT, gj_entitlement REAL);
 CREATE TABLE IF NOT EXISTS readings (house_id TEXT, day TEXT, kwh REAL, PRIMARY KEY (house_id, day));
 CREATE TABLE IF NOT EXISTS feeder_readings (segment_id TEXT, day TEXT, kwh REAL, PRIMARY KEY (segment_id, day));
 CREATE TABLE IF NOT EXISTS segment_status (

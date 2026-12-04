@@ -129,9 +129,21 @@ def main() -> None:
     for _, s in pd.read_parquet(SIM / "segments.parquet").iterrows():
         con.execute("INSERT INTO segments VALUES (?,?,?)", (s.segment_id, s.transformer_id, s.path))
     rng = np.random.default_rng(3)
+    # Gruha Jyothi entitlement: baseline monthly average (first 60 days stand in for
+    # the 2022-23 average) + 10%, capped at 200 units; ~10% of homes not enrolled
+    true_kwh = pd.read_parquet(SIM / "true_kwh.parquet")
     for _, h in houses.iterrows():
-        con.execute("INSERT INTO houses(id, segment_id, transformer_id, lat, lon, sanctioned_kw, truth) VALUES (?,?,?,?,?,?,?)",
-                    (h.house_id, h.segment_id, h.transformer_id, h.lat, h.lon, float(rng.choice([1, 2, 3, 4, 5])), h.scenario))
+        base = float(true_kwh.loc[h.house_id].iloc[:60].mean() * 30.4)
+        if rng.random() < 0.1:
+            ent = None  # not enrolled
+        elif base < 1:
+            ent = 53.0  # no usable history: new-connection entitlement
+        else:
+            ent = round(min(200.0, base * 1.10), 1)
+        con.execute("INSERT INTO houses(id, segment_id, transformer_id, lat, lon, sanctioned_kw, truth, gj_entitlement)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
+                    (h.house_id, h.segment_id, h.transformer_id, h.lat, h.lon, float(rng.choice([1, 2, 3, 4, 5])),
+                     h.scenario, ent))
     con.execute("INSERT INTO users VALUES (?,?,?,?,?,?)", ("admin", hash_password("admin123"), "admin", "Admin", None, None))
     for i, tf in enumerate(sorted(houses.transformer_id.unique()), 1):
         con.execute("INSERT INTO users VALUES (?,?,?,?,?,?)",
