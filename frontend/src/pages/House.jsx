@@ -61,7 +61,7 @@ export default function House() {
         </Card>
       </div>
       <div style={{ marginTop: 16 }}>
-        <Card title="Risk score over time" explain="Checked once a week. An alert needs the score to stay high, not just one bad week.">
+        <Card title="Risk score over time" explain="Checked once a week. Red dashed line: likely-theft level. Yellow dashed line: watch level. An alert needs the score to stay high, not just one bad week.">
           <ScoreChart history={h.score_history} />
         </Card>
       </div>

@@ -93,8 +93,8 @@ export function ScoreChart({ history, amber = 0.48, red = 0.6 }) {
         {grid}
         {xaxis}
         <YAxis domain={[0, 1]} tickFormatter={(v) => `${v * 100}%`} tick={AXIS} axisLine={false} tickLine={false} width={44} />
-        <ReferenceLine y={red} stroke="#dc3c3d" strokeDasharray="4 4" label={{ value: "likely theft", fill: "#666", fontSize: 11, position: "insideTopLeft" }} />
-        <ReferenceLine y={amber} stroke="#fbb315" strokeDasharray="4 4" label={{ value: "watch", fill: "#666", fontSize: 11, position: "insideBottomLeft" }} />
+        <ReferenceLine y={red} stroke="#dc3c3d" strokeDasharray="4 4" />
+        <ReferenceLine y={amber} stroke="#fbb315" strokeDasharray="4 4" />
         <Tooltip formatter={(v) => `${Math.round(v * 100)}%`} labelFormatter={fmt.date} />
         <Line type="linear" dataKey="score" name="Theft risk score" stroke={S1} strokeWidth={2} dot={{ r: 3 }} />
       </ComposedChart>
