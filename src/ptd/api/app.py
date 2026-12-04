@@ -53,7 +53,7 @@ class Sim:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.con = connect(DB_PATH)
+    app.state.con = connect(DB_PATH)  # used only by the replay engine
     app.state.replay = Replay(app.state.con, SIM_DIR)
     app.state.sim = Sim()
     yield
@@ -67,8 +67,18 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 
 # ------------------------------------------------------------------ helpers
+import threading  # noqa: E402
+
+_local = threading.local()
+
+
 def con():
-    return app.state.con
+    """One SQLite connection per worker thread (sqlite3 connections must not be
+    shared across threads). The replay engine has its own connection."""
+    c = getattr(_local, "con", None)
+    if c is None:
+        c = _local.con = connect(DB_PATH)
+    return c
 
 
 def current_day() -> str | None:
@@ -165,7 +175,7 @@ async def sim_start(body: SimSpeed, u: dict = Depends(admin)):
 
 
 @app.post("/api/sim/stop")
-def sim_stop(u: dict = Depends(admin)):
+async def sim_stop(u: dict = Depends(admin)):
     s = app.state.sim
     if s.task:
         s.task.cancel()
@@ -173,7 +183,7 @@ def sim_stop(u: dict = Depends(admin)):
 
 
 @app.post("/api/sim/step")
-def sim_step(days: int = Query(1, ge=1, le=364), u: dict = Depends(admin)):
+async def sim_step(days: int = Query(1, ge=1, le=364), u: dict = Depends(admin)):
     out = None
     alerts = []
     for _ in range(days):
@@ -182,12 +192,13 @@ def sim_step(days: int = Query(1, ge=1, le=364), u: dict = Depends(admin)):
             break
         out = res
         alerts += res["new_alerts"]
+    await app.state.sim.broadcast({"type": "day", "day": out["day"] if out else None, "new_alerts": []})
     return {"day": out["day"] if out else current_day(), "new_alerts": alerts}
 
 
 @app.post("/api/sim/reset")
-def sim_reset(u: dict = Depends(admin)):
-    sim_stop(u)
+async def sim_reset(u: dict = Depends(admin)):
+    await sim_stop(u)
     app.state.replay.reset()
     return {"day": None}
 
@@ -249,7 +260,7 @@ def overview(days: int = 30, u: dict = Depends(staff)):
 # ---------------------------------------------------------------------- map
 @app.get("/api/map")
 def map_data(u: dict = Depends(staff)):
-    day = current_day()
+    day = current_day() or "0000-00-00"
     zf, zp = zone_filter(u)
     tfs = rows(f"SELECT id, lat, lon FROM transformers WHERE 1=1{zone_filter(u, 'id')[0]}", zone_filter(u, "id")[1])
     segs = rows(f"SELECT id, transformer_id, path FROM segments WHERE 1=1{zf}", zp)
@@ -264,9 +275,10 @@ def map_data(u: dict = Depends(staff)):
     use7 = {r["house_id"]: r["avg"] for r in rows(
         "SELECT house_id, AVG(kwh) AS avg FROM readings WHERE day > date(?, '-7 day') GROUP BY house_id", (day,))} if day else {}
     houses = rows(f"SELECT id, segment_id, transformer_id, lat, lon FROM houses WHERE 1=1{zf}", zp)
+    alerted = {r["house_id"] for r in rows("SELECT house_id FROM alerts WHERE kind='house_theft' AND status IN ('open','confirmed')")}
     for h in houses:
         sc = scores.get(h["id"])
-        h["risk"] = sc["risk"] if sc else "Low"
+        h["risk"] = display_risk(sc["risk"] if sc else "Low", h["id"] in alerted)
         h["score"] = sc["fused"] if sc else 0.0
         h["avg_kwh_7d"] = use7.get(h["id"])
     area = json.loads(get_kv(con(), "area", "{}"))
@@ -326,6 +338,14 @@ def alert_feedback(alert_id: int, body: Feedback, u: dict = Depends(staff)):
     return {"ok": True, "status": body.verdict}
 
 
+def display_risk(weekly_risk: str, has_alert: bool) -> str:
+    """What the screens show. 'Likely theft' (High) only once the persistence
+    rule has raised an alert; a single high week shows as 'Watch'."""
+    if has_alert:
+        return "High"
+    return "Medium" if weekly_risk in ("High", "Medium") else "Low"
+
+
 # -------------------------------------------------------------- house detail
 def house_series(house_id: str, days: int = 120) -> dict:
     day = current_day()
@@ -363,7 +383,8 @@ def house(house_id: str, days: int = 120, u: dict = Depends(staff)):
            "alerts": rows("SELECT id, kind, risk, status, opened_day FROM alerts WHERE house_id=? OR "
                           "(house_id IS NULL AND segment_id=?) ORDER BY opened_day DESC", (house_id, h["segment_id"]))}
     if score:
-        out.update(risk=score["risk"], score=score["fused"], ml_prob=score["ml_prob"],
+        has_alert = any(a["kind"] == "house_theft" and a["status"] in ("open", "confirmed") for a in out["alerts"])
+        out.update(risk=display_risk(score["risk"], has_alert), score=score["fused"], ml_prob=score["ml_prob"],
                    theft_group=score["theft_group"], reasons=json.loads(score["reasons"]))
     return out
 
@@ -543,4 +564,16 @@ def house_pdf(house_id: str, u: dict = Depends(staff)):
 # ----------------------------------------------------------- static frontend
 FRONTEND = ROOT / "frontend/dist"
 if FRONTEND.exists():
-    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
+    from fastapi.responses import FileResponse
+
+    app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        """Serve the React app; unknown paths fall back to index.html (client-side routes)."""
+        if path.startswith("api/"):
+            raise HTTPException(404, "not found")
+        f = (FRONTEND / path).resolve()
+        if path and f.is_file() and FRONTEND.resolve() in f.parents:
+            return FileResponse(f)
+        return FileResponse(FRONTEND / "index.html")

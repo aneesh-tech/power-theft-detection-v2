@@ -17,8 +17,8 @@ vacations.
 | 2 | Models: Isolation Forest baseline, XGBoost, Wide & Deep CNN, metrics ([results](reports/RESULTS.md)) | done |
 | 3 | Explanations (SHAP to sentences), theft type classifier ([report](reports/EXPLAIN.md)) | done |
 | 4 | Simulated Bengaluru area, energy balance + fusion, FastAPI backend ([report](reports/SIMULATION.md)) | done |
-| 5 | Dashboard (React + Leaflet map), PDF reports, notifications, BESCOM bill estimate | next |
-| 6 | Inspector feedback loop, context features | planned |
+| 5 | Dashboard (React + Leaflet map), PDF reports, notifications, BESCOM bill estimate | done |
+| 6 | Inspector feedback loop (retraining), context features | next |
 
 ## Quick start
 
@@ -35,7 +35,8 @@ python scripts/12_train_live_model.py   # live model trained on partial historie
 python scripts/30_simulate.py           # simulated Bengaluru area + energy balance + fusion
 python scripts/40_build_db.py           # precompute the replay, create data/ptd.db and demo users
 python scripts/41_replay_report.py      # replay the year through the backend, report alerts
-PYTHONPATH=src uvicorn ptd.api.app:app --reload   # backend on http://localhost:8000 (docs at /docs)
+cd frontend && npm install && npm run build && cd ..   # build the dashboard (Node 18+)
+PYTHONPATH=src uvicorn ptd.api.app:app --reload   # dashboard + API on http://localhost:8000 (API docs at /docs)
 python -m pytest -q
 ```
 
@@ -51,12 +52,23 @@ src/ptd/models/cnn.py      Wide & Deep CNN on the 52 x 7 weekly matrix
 src/ptd/explain.py         TreeSHAP reasons turned into sentences, risk bands
 src/ptd/sim/area.py        simulated transformers, line segments, houses, hooks and occasions
 src/ptd/balance.py         energy-balance leak detection and fusion with the ML score
-src/ptd/api/               FastAPI backend: auth, replay engine, alerts, notifications, Telegram
+src/ptd/api/               FastAPI backend: auth, replay engine, alerts, notifications, Telegram, PDF reports
+src/ptd/billing.py         BESCOM bill estimate from config/tariff_*.json, Gruha Jyothi rules
+frontend/                  React + Vite dashboard (Leaflet map, Recharts charts)
 scripts/                   numbered pipeline steps
 tests/                     unit tests
 reports/                   data report and figures
 data/                      raw and processed data (not in git)
 ```
+
+## Using the dashboard
+
+Log in as **admin** and press **Play** (or **+1 week**) to replay the simulated year. Alerts, line leaks and
+notifications appear as the days go by. Inspectors see only their zone and can mark alerts as confirmed or false
+alarm. Households see their own usage, a bill estimate from the official tariff, PDF downloads, a link to pay on
+BESCOM's site, and an anonymous "report theft" form. Households never receive theft alerts.
+
+For development: run uvicorn as above and `cd frontend && npm run dev` (Vite proxies /api to port 8000).
 
 ## Demo logins (change before any real use)
 

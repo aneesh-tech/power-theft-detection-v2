@@ -28,7 +28,10 @@ TEMPLATES = {
     "zero_share": lambda v, t, r: f"The meter read zero on {_pct(v)} of days (typical: {_pct(t)}).",
     "longest_zero_run": lambda v, t, r: f"The meter read zero for {v:.0f} days in a row.",
     "zero_runs": lambda v, t, r: f"There were {v:.0f} separate periods of zero readings, which looks like an on/off bypass.",
-    "trend_slope": lambda v, t, r: f"Use {'declined' if v < 0 else 'rose'} steadily through the year ({_pct(abs(v))} of the average).",
+    "trend_slope": lambda v, t, r: (
+        f"Use has a strong downward trend over the period (typical homes: {'down' if t < 0 else 'up'} {_pct(min(abs(t), 1))})."
+        if v < 0 else f"Use has an unusual upward trend over the period (typical: {_pct(min(abs(t), 1))})."
+    ),
     "last_q_vs_first_q": lambda v, t, r: f"The last 3 months were at {_pct(v)} of the first 3 months (typical: {_pct(t)}).",
     "min_month_vs_median": lambda v, t, r: f"The lowest month was only {_pct(v)} of a normal month (typical: {_pct(t)}).",
     "flat_share": lambda v, t, r: f"Readings were stuck at nearly the same value on {_pct(v)} of days (typical: {_pct(t)}).",

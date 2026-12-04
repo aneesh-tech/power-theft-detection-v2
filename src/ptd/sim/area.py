@@ -67,20 +67,20 @@ def build_layout(cfg: AreaConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
     tfs, segs, houses = [], [], []
     for t in range(cfg.n_transformers):
         gx, gy = t % side, t // side
-        tlat, tlon = _offset(lat0, lon0, (gx - (side - 1) / 2) * 420, (gy - (side - 1) / 2) * 420)
+        tlat, tlon = _offset(lat0, lon0, (gx - (side - 1) / 2) * 560, (gy - (side - 1) / 2) * 560)
         tid = f"TF{t + 1}"
         tfs.append({"transformer_id": tid, "lat": tlat, "lon": tlon})
         for s in range(cfg.segments_per_transformer):
             angle = 2 * math.pi * s / cfg.segments_per_transformer + rng.uniform(-0.2, 0.2)
             sid = f"{tid}-S{s + 1}"
-            length = 30 + 17 * cfg.houses_per_segment
+            length = 30 + 24 * cfg.houses_per_segment
             path = [(tlat, tlon)]
             for k in range(1, 6):
                 path.append(_offset(tlat, tlon, math.cos(angle) * length * k / 5, math.sin(angle) * length * k / 5))
             segs.append({"segment_id": sid, "transformer_id": tid, "path": path})
             for h in range(cfg.houses_per_segment):
-                along = 30 + 17 * h
-                side_off = 12 if h % 2 == 0 else -12
+                along = 30 + 24 * h
+                side_off = 16 if h % 2 == 0 else -16
                 dx = math.cos(angle) * along - math.sin(angle) * side_off
                 dy = math.sin(angle) * along + math.cos(angle) * side_off
                 hlat, hlon = _offset(tlat, tlon, dx, dy)

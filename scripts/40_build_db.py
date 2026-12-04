@@ -156,6 +156,8 @@ def main() -> None:
     set_kv(con, "risk_bands", json.dumps({"amber": amber, "red": red}))
     set_kv(con, "area", (SIM / "meta.json").read_text())
     con.commit()
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # so the single .db file is complete and copyable
+    con.close()
     print(f"db {db}: {len(houses)} houses, {len(days)} days, {len(scores)} score rows, bands amber {amber:.2f} red {red:.2f}")
 
 

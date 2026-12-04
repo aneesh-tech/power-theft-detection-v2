@@ -7,3 +7,5 @@ __pycache__/
 .ipynb_checkpoints/
 /models/
 data/ptd.db*
+frontend/node_modules/
+frontend/dist/
