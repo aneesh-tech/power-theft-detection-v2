@@ -15,8 +15,8 @@ vacations.
 |---|---|---|
 | 1 | Data preparation (SGCC) and theft injection | done |
 | 2 | Models: Isolation Forest baseline, XGBoost, Wide & Deep CNN, metrics ([results](reports/RESULTS.md)) | done |
-| 3 | Explanations (SHAP to sentences), theft type classifier | next |
-| 4 | Meter/feeder simulator, backend (FastAPI), energy balance + fusion | planned |
+| 3 | Explanations (SHAP to sentences), theft type classifier ([report](reports/EXPLAIN.md)) | done |
+| 4 | Meter/feeder simulator, backend (FastAPI), energy balance + fusion | next |
 | 5 | Dashboard (React + Leaflet map), PDF reports, notifications | planned |
 | 6 | Inspector feedback loop, context features | planned |
 
@@ -30,6 +30,7 @@ python scripts/02_build_synthetic.py    # inject theft types and benign occasion
 python scripts/03_plot_examples.py      # sanity-check figure
 python scripts/10_train_eval.py         # train + evaluate all models (~4 min on CPU)
 python scripts/11_results_report.py     # write reports/RESULTS.md
+python scripts/20_explain_and_type.py   # reasons per alert + theft type classifier
 python -m pytest -q
 ```
 
@@ -42,6 +43,7 @@ src/ptd/data/calendar.py   holiday calendar features
 src/ptd/features.py        theft-shaped features with plain-English names
 src/ptd/metrics.py         AUC, PR-AUC, MAP@k, precision/recall, false alarm rate
 src/ptd/models/cnn.py      Wide & Deep CNN on the 52 x 7 weekly matrix
+src/ptd/explain.py         TreeSHAP reasons turned into sentences, risk bands
 scripts/                   numbered pipeline steps
 tests/                     unit tests
 reports/                   data report and figures

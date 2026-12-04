@@ -79,3 +79,13 @@ def test_features_and_metrics():
     assert map_at_k(y, np.array([0.9, 0.1, 0.2, 0.8]), 2) == 1.0
     r = evaluate(y, np.array([0.9, 0.1, 0.2, 0.8]), 0.5)
     assert r["precision"] == 1.0 and r["recall"] == 1.0
+
+
+def test_sentences_read_well():
+    from ptd.explain import risk_level, sentence
+
+    row = pd.Series({"drop_duration_share": 0.5})
+    assert "6 months" in sentence("max_sustained_drop", 0.6, 0.05, row)
+    assert "swung up" in sentence("peer_ratio_drop", -0.4, 0.0, row)
+    assert sentence("unknown_feature", 1.0, 2.0, row).startswith("Unknown_feature")
+    assert risk_level(0.9, 0.5, 0.6) == "High" and risk_level(0.55, 0.5, 0.6) == "Medium" and risk_level(0.1, 0.5, 0.6) == "Low"
