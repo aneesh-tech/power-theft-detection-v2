@@ -7,7 +7,7 @@ spring looks like a lasting drop). So this model is trained on random
 of days as an extra feature. A prefix counts as theft only if the theft had
 already been going on for at least 14 days by the cut.
 
-Usage: python scripts/12_train_live_model.py
+Usage: python scripts/12_train_live_model.py [--size-neutral]
 Writes models/live_xgb.json, models/live_xgb_features.json, reports/live_model.json
 """
 import json
@@ -44,6 +44,11 @@ def prefix_set(series: pd.DataFrame, meta: pd.DataFrame, rng, per_customer: int,
 
 
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--size-neutral", action="store_true",
+                    help="leave out average daily use, so big households are not flagged just for being big")
+    args = ap.parse_args()
     meta = pd.read_parquet(PROC / "synthetic_meta.parquet")
     syn = pd.read_parquet(PROC / "synthetic.parquet")
     dates = pd.DatetimeIndex(pd.to_datetime(syn.columns))
@@ -55,7 +60,8 @@ def main() -> None:
         m = meta.split == s
         sets[s] = prefix_set(syn[m], meta[m], rng, k, dates, pop, hol)
         print(s, sets[s][0].shape, sets[s][1].mean().round(3), flush=True)
-    cols = [c for c in sets["train"][0].columns if c != "missing_share"]
+    drop = {"missing_share"} | ({"mean"} if args.size_neutral else set())
+    cols = [c for c in sets["train"][0].columns if c not in drop]
     ytr = sets["train"][1]
     model = XGBClassifier(n_estimators=800, max_depth=6, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
                           min_child_weight=5, scale_pos_weight=(ytr == 0).sum() / max(ytr.sum(), 1),
@@ -72,7 +78,7 @@ def main() -> None:
         by_len[f"{lo}-{hi} days"] = evaluate(sets["test"][1][m], pt[m], thr)["auc"]
     model.save_model(MODELS / "live_xgb.json")
     (MODELS / "live_xgb_features.json").write_text(json.dumps(cols))
-    out = {"test": res, "auc_by_history_length": by_len, "threshold": thr}
+    out = {"size_neutral": args.size_neutral, "test": res, "auc_by_history_length": by_len, "threshold": thr}
     (ROOT / "reports/live_model.json").write_text(json.dumps(out, indent=2))
     print(json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in res.items()}, indent=1), by_len)
 

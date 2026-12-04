@@ -27,39 +27,10 @@ from ptd.balance import fuse  # noqa: E402
 from ptd.data.calendar import KA_FESTIVALS, calendar_features  # noqa: E402
 from ptd.explain import Explainer, risk_level  # noqa: E402
 from ptd.features import extract_features  # noqa: E402
+from ptd.live import alert_rule  # noqa: E402
 
 PROC, MODELS = ROOT / "data/processed", ROOT / "models"
 SIM = PROC / "sim"
-
-
-ML_HIGH, ML_WEEKS, LEAK_WEEKS = 0.75, 4, 2
-
-
-def alert_rule(scores: pd.DataFrame, state: pd.DataFrame, hseg: pd.Series, amber: float) -> pd.Series:
-    """Causal house alert rule (each week uses only past weeks):
-
-    A) the live model is very sure (probability >= 0.75) for 4 weekly scores in a row, or
-    B) the house's line has a sustained leak in the last 2 weeks, the house is one of the
-       2 most suspicious on that line, and it is at least Medium risk, for 2 weeks in a row.
-
-    Tuned on the simulation: 24 alerts in a year for 120 houses, 7 of the 10 tamperers.
-    """
-    days = list(state.columns)
-    sc = scores.copy()
-    sc["di"] = sc.day.map(days.index)
-    sc["seg"] = sc.house_id.map(hseg)
-    sc["leak"] = [(state.loc[g].iloc[max(0, d - 13): d + 1] == 2).any() for g, d in zip(sc.seg, sc.di)]
-    sc["rank"] = sc.groupby(["day", "seg"]).ml_prob.rank(ascending=False)
-    a_cond = sc.ml_prob >= ML_HIGH
-    b_cond = sc.leak & (sc["rank"] <= 2) & (sc.ml_prob >= amber)
-    out = pd.Series(False, index=sc.index)
-    for _, g in sc.sort_values("di").groupby("house_id"):
-        ra = rb = 0
-        for i in g.index:
-            ra = ra + 1 if a_cond[i] else 0
-            rb = rb + 1 if b_cond[i] else 0
-            out[i] = ra >= ML_WEEKS or rb >= LEAK_WEEKS
-    return out
 
 
 def main() -> None:
@@ -97,13 +68,14 @@ def main() -> None:
     honest_train = Fv[(meta.split == "train") & (meta.label == 0)]
     ex = Explainer(model, cols, honest_train)
 
-    rows = []
+    rows, feats = [], []
     X = reported.to_numpy(float)
     for d in range(62, len(days), 7):  # first score after 9 weeks of data
         F = extract_features(X[:, : d + 1], dates[: d + 1], pop[: d + 1], hol[: d + 1])
         F.index = houses.house_id
         F["n_days"] = d + 1
         prob = pd.Series(model.predict_proba(F[cols])[:, 1], index=F.index)
+        feats.append(F[cols].reset_index().assign(day=days[d]))
         recent = state.iloc[:, max(0, d - 6): d + 1]
         leaking = set(recent.index[(recent == 2).any(axis=1)])
         fz = fuse(prob, hseg, leaking)
@@ -119,6 +91,8 @@ def main() -> None:
     scores = pd.DataFrame(rows)
     scores["alert"] = alert_rule(scores, state, hseg, amber)
     scores.to_parquet(SIM / "score_schedule.parquet")
+    # the inputs behind every weekly score, so the dashboard can retrain from verdicts
+    pd.concat(feats, ignore_index=True).to_parquet(SIM / "score_features.parquet")
 
     db = Path(args.db)
     if db.exists():

@@ -83,3 +83,34 @@ def test_consumer_bill_and_reports(client):
     notes = client.get("/api/notifications", headers=cons).json()["items"]
     assert notes and not any("theft" in n["title"].lower() for n in notes)
     assert client.get("/api/reports/area.pdf", headers=cons).status_code == 403
+
+
+def test_feedback_retrain(client):
+    """Verdicts mid-year: too few -> no retrain; enough -> future weeks re-scored."""
+    adm = login(client, "admin", "admin123")
+    insp = login(client, "inspector1", "inspect123")
+    assert client.post("/api/model/retrain", headers=insp).status_code == 403
+    client.post("/api/sim/reset", headers=adm)
+    r = client.post("/api/model/retrain", headers=adm).json()
+    assert r["trained"] is False and "Need at least" in r["message"]
+    # play to late summer, recording a verdict for every house alert from the hidden truth
+    import sqlite3
+    db = sqlite3.connect(os.environ["PTD_DB"])
+    truth = dict(db.execute("SELECT id, truth FROM houses").fetchall())
+    for _ in range(40):
+        client.post("/api/sim/step?days=7", headers=adm)
+        for a in client.get("/api/alerts?status=open&kind=house_theft", headers=adm).json()["items"]:
+            v = "false_alarm" if truth[a["house_id"]] == "honest" else "confirmed"
+            client.post(f"/api/alerts/{a['id']}/feedback", json={"verdict": v}, headers=adm)
+        r = client.post("/api/model/retrain", headers=adm).json()
+        if r["trained"]:
+            break
+    assert r["trained"], r
+    assert 0 < r["feedback_weight"] <= 0.5
+    perf = client.get("/api/model/performance", headers=adm).json()
+    assert perf["feedback_model"]["verdicts"] == r["verdicts"]
+    assert perf["feedback_study"]["strategies"]["feedback"]["thieves_found"] > 0
+    # the rest of the year still plays, and reset goes back to the base model
+    client.post("/api/sim/step?days=364", headers=adm)
+    client.post("/api/sim/reset", headers=adm)
+    assert client.get("/api/model/performance", headers=adm).json()["feedback_model"] is None

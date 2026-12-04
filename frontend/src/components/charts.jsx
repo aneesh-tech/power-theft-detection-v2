@@ -29,7 +29,7 @@ function Tip({ active, payload, label, unit = "units" }) {
 
 const grid = <CartesianGrid stroke="#e7e7e7" vertical={false} />;
 const xaxis = <XAxis dataKey="day" tickFormatter={fmt.short} tick={AXIS} minTickGap={28} axisLine={{ stroke: "#e7e7e7" }} tickLine={false} />;
-const legend = <Legend iconType="plainline" wrapperStyle={{ fontSize: 13, color: "#666" }} />;
+const legend = <Legend iconType="plainline" wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: "#444" }}>{v}</span>} />;
 
 export function SupplyChart({ trend }) {
   return (
@@ -97,6 +97,91 @@ export function ScoreChart({ history, amber = 0.48, red = 0.6 }) {
         <ReferenceLine y={amber} stroke="#fbb315" strokeDasharray="4 4" />
         <Tooltip formatter={(v) => `${Math.round(v * 100)}%`} labelFormatter={fmt.date} />
         <Line type="linear" dataKey="score" name="Theft risk score" stroke={S1} strokeWidth={2} dot={{ r: 3 }} />
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+// Thieves found so far, by inspection round (feedback study on real data)
+export function FeedbackChart({ study }) {
+  const order = [
+    ["feedback", "With inspector feedback", S1, undefined],
+    ["synth_static", "Same model, no feedback", S2, undefined],
+    ["iforest_static", "Old project", "#8a8f98", "5 4"],
+  ];
+  const k = study.k;
+  const data = study.strategies.feedback.per_round.map((_, i) => {
+    const row = { round: i + 1 };
+    for (const [name] of order) {
+      row[name] = Math.round(study.strategies[name].per_round.slice(0, i + 1).reduce((s, r) => s + r.hit_rate * k, 0));
+    }
+    return row;
+  });
+  const RoundTip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null;
+    return (
+      <div style={{ background: "#fff", border: "1px solid #e3e5e8", borderRadius: 8, padding: "8px 10px", fontSize: 13 }}>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>After round {label} ({(label * k).toLocaleString()} visits)</div>
+        {payload.map((p) => (
+          <div key={p.dataKey} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <span className="swatch-line" style={{ background: p.color }} />
+            <span style={{ color: "#666" }}>{p.name}:</span>
+            <b>{p.value} thieves found</b>
+          </div>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 16 }}>
+        {grid}
+        <XAxis dataKey="round" tick={AXIS} axisLine={{ stroke: "#e7e7e7" }} tickLine={false}
+          label={{ value: `Inspection round (${k} visits each)`, position: "insideBottom", offset: -8, fontSize: 12, fill: "#666" }} />
+        <YAxis tick={AXIS} axisLine={false} tickLine={false} width={48} />
+        <Tooltip content={<RoundTip />} cursor={{ stroke: "#999", strokeDasharray: "3 3" }} />
+        <Legend iconType="plainline" verticalAlign="top" wrapperStyle={{ fontSize: 13, paddingBottom: 6 }} formatter={(v) => <span style={{ color: "#444" }}>{v}</span>} />
+        {order.map(([name, label, color, dash]) => (
+          <Line key={name} type="linear" dataKey={name} name={label} stroke={color} strokeWidth={2} strokeDasharray={dash}
+            dot={{ r: 4, strokeWidth: 2, stroke: "#fff", fill: color }} activeDot={{ r: 6 }} />
+        ))}
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+// Honest homes wrongly flagged, by household size
+export function SizeChart({ check }) {
+  const data = Object.keys(check.with_size.by_size).map((b) => ({
+    band: b,
+    with_size: +(check.with_size.by_size[b].false_alarm_rate * 100).toFixed(1),
+    size_neutral: +(check.size_neutral.by_size[b].false_alarm_rate * 100).toFixed(1),
+  }));
+  const SizeTip = ({ active, payload, label }) => {
+    if (!active || !payload?.length) return null;
+    return (
+      <div style={{ background: "#fff", border: "1px solid #e3e5e8", borderRadius: 8, padding: "8px 10px", fontSize: 13 }}>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>{label} households</div>
+        {payload.map((p) => (
+          <div key={p.dataKey} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <span className="swatch-line" style={{ background: p.color }} />
+            <span style={{ color: "#666" }}>{p.name}:</span>
+            <b>{p.value}% of honest homes flagged</b>
+          </div>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barGap={2}>
+        {grid}
+        <XAxis dataKey="band" tick={AXIS} axisLine={{ stroke: "#e7e7e7" }} tickLine={false} interval={0} />
+        <YAxis tick={AXIS} axisLine={false} tickLine={false} width={48} unit="%" />
+        <Tooltip content={<SizeTip />} cursor={{ fill: "rgba(0,0,0,0.04)" }} />
+        <Legend verticalAlign="top" wrapperStyle={{ fontSize: 13, paddingBottom: 6 }} formatter={(v) => <span style={{ color: "#444" }}>{v}</span>} />
+        <Bar dataKey="with_size" name="Model that uses household size" fill={S2} radius={[4, 4, 0, 0]} maxBarSize={28} />
+        <Bar dataKey="size_neutral" name="Size-neutral model (used here)" fill={S1} radius={[4, 4, 0, 0]} maxBarSize={28} />
       </ComposedChart>
     </ResponsiveContainer>
   );

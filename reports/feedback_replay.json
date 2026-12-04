@@ -1,0 +1,82 @@
+{
+  "verdicts_only": {
+    "house_alerts": 35,
+    "false_alarms": 28,
+    "honest_houses_alerted": 18,
+    "tamperers_caught": 7,
+    "tamperers": 10,
+    "trainings": []
+  },
+  "with_retraining": {
+    "house_alerts": 25,
+    "false_alarms": 18,
+    "honest_houses_alerted": 14,
+    "tamperers_caught": 7,
+    "tamperers": 10,
+    "trainings": [
+      {
+        "trained_on_day": "2026-05-17",
+        "verdicts": 14,
+        "confirmed": 4,
+        "false_alarm": 10,
+        "feedback_weight": 0.26,
+        "future_alerts_before": 224,
+        "future_alerts_after": 136
+      },
+      {
+        "trained_on_day": "2026-06-14",
+        "verdicts": 18,
+        "confirmed": 5,
+        "false_alarm": 13,
+        "feedback_weight": 0.31,
+        "future_alerts_before": 106,
+        "future_alerts_after": 89
+      },
+      {
+        "trained_on_day": "2026-07-12",
+        "verdicts": 20,
+        "confirmed": 5,
+        "false_alarm": 15,
+        "feedback_weight": 0.33,
+        "future_alerts_before": 67,
+        "future_alerts_after": 58
+      },
+      {
+        "trained_on_day": "2026-08-09",
+        "verdicts": 21,
+        "confirmed": 6,
+        "false_alarm": 15,
+        "feedback_weight": 0.34,
+        "future_alerts_before": 41,
+        "future_alerts_after": 52
+      },
+      {
+        "trained_on_day": "2026-09-06",
+        "verdicts": 23,
+        "confirmed": 7,
+        "false_alarm": 16,
+        "feedback_weight": 0.37,
+        "future_alerts_before": 33,
+        "future_alerts_after": 21
+      },
+      {
+        "trained_on_day": "2026-10-04",
+        "verdicts": 24,
+        "confirmed": 7,
+        "false_alarm": 17,
+        "feedback_weight": 0.38,
+        "future_alerts_before": 9,
+        "future_alerts_after": 11
+      },
+      {
+        "trained_on_day": "2026-11-01",
+        "verdicts": 25,
+        "confirmed": 7,
+        "false_alarm": 18,
+        "feedback_weight": 0.38,
+        "future_alerts_before": 0,
+        "future_alerts_after": 0
+      }
+    ]
+  }
+}

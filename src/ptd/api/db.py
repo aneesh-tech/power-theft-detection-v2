@@ -41,6 +41,9 @@ def connect(path: str | Path) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(feedback)")}
+    if "day" not in cols:  # older databases: the simulated day of the verdict
+        con.execute("ALTER TABLE feedback ADD COLUMN day TEXT")
     return con
 
 

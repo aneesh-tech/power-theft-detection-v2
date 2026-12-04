@@ -75,12 +75,12 @@ persistence: very sure for 4 weeks in a row, or among the 2 most suspicious hous
 
 | Alert type | Count |
 |---|---|
-| house_theft | 24 |
+| house_theft | 25 |
 | segment_leak | 6 |
 | short_leak | 6 |
 
 - House theft alerts: **7 of 10** tampering houses caught,
-  plus 17 honest houses sent for inspection (about 71%
+  plus 18 honest houses sent for inspection (about 72%
   of house alerts are false alarms, against a base rate of 8% thieves).
 - Line leak alerts (High): TF4-S3 on 2025-12-03, TF4-S1 on 2026-02-02, TF1-S1 on 2026-04-23, TF1-S2 on 2026-05-09, TF2-S1 on 2026-05-21, TF4-S2 on 2026-06-20. 6 of 6 are on lines with real theft.
 - Short-term leak digests (Low): TF4-S3 on 2025-11-17, TF4-S3 on 2025-11-24, TF2-S3 on 2026-01-13, TF3-S1 on 2026-04-01, TF4-S3 on 2026-07-01, TF3-S3 on 2026-10-24.

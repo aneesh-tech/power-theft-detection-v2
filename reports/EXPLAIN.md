@@ -18,7 +18,8 @@ Bands are set on the validation split: **High** at the best-F1 threshold (probab
 **Watch-out:** average daily use is the strongest signal. In SGCC, confirmed thieves tend to be larger
 consumers than honest ones, so the model has learned "bigger connection = riskier". That is a pattern in
 this dataset, not proof of theft, and it could unfairly target large households. Step 4 adds the
-energy-balance check, which is independent of size, and step 6 will test a size-neutral model.
+energy-balance check, which is independent of size. Step 6 tested a size-neutral model (see FEEDBACK.md):
+it halves false alarms among the largest homes on real data, and the dashboard's live model now leaves size out.
 
 ## Example alerts (top of the real test list)
 

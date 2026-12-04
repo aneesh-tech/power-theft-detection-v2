@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DB_PATH = Path(os.environ.get("PTD_DB", ROOT / "data/ptd.db"))
 SIM_DIR = Path(os.environ.get("PTD_SIM_DIR", ROOT / "data/processed/sim"))
 RESULTS = ROOT / "reports/results.json"
+FEEDBACK_STUDY = ROOT / "reports/feedback.json"
 TARIFF_AVG = float(os.environ.get("PTD_TARIFF_AVG", "7.5"))
 
 
@@ -331,8 +332,9 @@ def alert_feedback(alert_id: int, body: Feedback, u: dict = Depends(staff)):
     if body.verdict not in ("confirmed", "false_alarm"):
         raise HTTPException(400, "verdict must be confirmed or false_alarm")
     alert_detail(alert_id, u)
-    con().execute("INSERT INTO feedback(alert_id, username, verdict, note, ts) VALUES (?,?,?,?,?)",
-                  (alert_id, u["username"], body.verdict, body.note, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    con().execute("INSERT INTO feedback(alert_id, username, verdict, note, ts, day) VALUES (?,?,?,?,?,?)",
+                  (alert_id, u["username"], body.verdict, body.note,
+                   datetime.now(timezone.utc).isoformat(timespec="seconds"), current_day()))
     con().execute("UPDATE alerts SET status=? WHERE id=?", (body.verdict, alert_id))
     con().commit()
     return {"ok": True, "status": body.verdict}
@@ -394,7 +396,15 @@ def house(house_id: str, days: int = 120, u: dict = Depends(staff)):
 def performance(u: dict = Depends(staff)):
     res = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
     fb = rows("SELECT a.kind, f.verdict, COUNT(*) AS n FROM feedback f JOIN alerts a ON a.id=f.alert_id GROUP BY a.kind, f.verdict")
-    return {"offline": res, "inspector_feedback": fb}
+    study = json.loads(FEEDBACK_STUDY.read_text()) if FEEDBACK_STUDY.exists() else None
+    model = json.loads(get_kv(con(), "feedback_model", "null"))
+    return {"offline": res, "inspector_feedback": fb, "feedback_study": study, "feedback_model": model}
+
+
+@app.post("/api/model/retrain")
+async def retrain(u: dict = Depends(admin)):
+    """Retrain from inspector verdicts and re-score the weeks still to come."""
+    return app.state.replay.retrain()  # same thread as the replay (shares its connection)
 
 
 # ---------------------------------------------------------- notifications

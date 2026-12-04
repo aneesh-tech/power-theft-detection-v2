@@ -10,6 +10,12 @@ Alert rules (from the plan)
                         line is leaking and it is among the 2 most suspicious
                         houses there for 2 weeks (a one-off party never alerts)
 Consumers never receive theft alerts about themselves.
+
+Learning from inspectors
+* A house an inspector checked and marked "False alarm" is not alerted again
+  for 8 weeks unless its score jumps by 0.10 or more.
+* "Retrain from verdicts" (admin) trains a feedback model on every verdict so
+  far (ptd.feedback) and re-scores the weeks that have not happened yet.
 """
 from __future__ import annotations
 
@@ -18,8 +24,13 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+from ..balance import fuse
+from ..explain import risk_level
+from ..feedback import FeedbackTrainer
+from ..live import CLEARED_JUMP, CLEARED_WEEKS, alert_rule
 from ..billing import compute_bill
 from .db import get_kv, set_kv
 from .notify import Notifier
@@ -40,11 +51,23 @@ class Replay:
         leaks = pd.read_parquet(sim_dir / "leaks.parquet")
         self.short_leaks = leaks[leaks.kind == "short_leak"] if len(leaks) else leaks
         self.leak_base = {(r.segment_id, r.start): r.baseline for r in leaks.itertuples()} if len(leaks) else {}
-        sched = pd.read_parquet(sim_dir / "score_schedule.parquet")
-        self.scores = {d: g for d, g in sched.groupby("day")}
+        self.base_sched = pd.read_parquet(sim_dir / "score_schedule.parquet")
+        feats_path = sim_dir / "score_features.parquet"
+        self.features = pd.read_parquet(feats_path) if feats_path.exists() else None
         self.days = list(self.reported.columns)
         self.seg_tf = dict(con.execute("SELECT id, transformer_id FROM segments").fetchall())
         self.house_tf = dict(con.execute("SELECT id, transformer_id FROM houses").fetchall())
+        self.hseg = pd.Series(dict(con.execute("SELECT id, segment_id FROM houses").fetchall()))
+        db_file = con.execute("PRAGMA database_list").fetchone()[2]
+        self.adjusted_path = Path(db_file).with_suffix(".feedback_schedule.parquet") if db_file else None
+        sched = self.base_sched
+        if get_kv(con, "feedback_model") and self.adjusted_path and self.adjusted_path.exists():
+            sched = pd.read_parquet(self.adjusted_path)
+        self._use(sched)
+
+    def _use(self, sched: pd.DataFrame) -> None:
+        self.sched = sched
+        self.scores = {d: g for d, g in sched.groupby("day")}
 
     @property
     def day_index(self) -> int:
@@ -54,7 +77,11 @@ class Replay:
         for t in ["readings", "feeder_readings", "segment_status", "house_scores", "alerts", "feedback", "notifications"]:
             self.con.execute(f"DELETE FROM {t}")
         set_kv(self.con, "day_index", -1)
+        self.con.execute("DELETE FROM kv WHERE key='feedback_model'")
         self.con.commit()
+        if self.adjusted_path and self.adjusted_path.exists():
+            self.adjusted_path.unlink()
+        self._use(self.base_sched)
 
     # ------------------------------------------------------------------ step
     def step(self) -> dict | None:
@@ -131,7 +158,7 @@ class Replay:
             exists = self.con.execute(
                 "SELECT 1 FROM alerts WHERE kind='house_theft' AND house_id=? AND status IN ('open','confirmed')",
                 (r.house_id,)).fetchone()
-            if exists:
+            if exists or self._cleared(r.house_id, day, r.ml_prob):
                 continue
             risk = "High" if r.risk == "High" else "Medium"
             a = self._open_alert("house_theft", r.house_id, self.house_seg(r.house_id), day, risk, r.fused,
@@ -139,6 +166,85 @@ class Replay:
             if a:
                 out.append(a)
         return out
+
+    def _cleared(self, house: str, day: str, prob: float) -> bool:
+        """True if an inspector recently checked this house and found nothing,
+        and its score has not jumped since."""
+        row = self.con.execute(
+            "SELECT f.day, a.score FROM feedback f JOIN alerts a ON a.id=f.alert_id WHERE a.house_id=? AND "
+            "a.kind='house_theft' AND f.verdict='false_alarm' AND f.day IS NOT NULL ORDER BY f.day DESC LIMIT 1",
+            (house,)).fetchone()
+        if not row:
+            return False
+        age = (pd.Timestamp(day) - pd.Timestamp(row["day"])).days
+        return age < CLEARED_WEEKS * 7 and prob < float(row["score"]) + CLEARED_JUMP
+
+    # ------------------------------------------------- learning from verdicts
+    def verdict_rows(self) -> pd.DataFrame:
+        """One labelled example per house verdict: the house's inputs in the week the alert opened."""
+        v = pd.DataFrame([dict(r) for r in self.con.execute(
+            "SELECT a.house_id, a.opened_day, f.verdict FROM feedback f JOIN alerts a ON a.id=f.alert_id "
+            "WHERE a.kind='house_theft' AND f.id IN (SELECT MAX(id) FROM feedback GROUP BY alert_id)")])
+        if v.empty or self.features is None:
+            return pd.DataFrame()
+        fdays = np.array(sorted(self.features.day.unique()))
+        # the last weekly score on or before the alert day
+        v["day"] = [fdays[max(0, np.searchsorted(fdays, d, side="right") - 1)] for d in v.opened_day]
+        m = v.merge(self.features, on=["house_id", "day"]).merge(
+            self.base_sched[["house_id", "day", "ml_prob"]], on=["house_id", "day"])
+        m["label"] = (m.verdict == "confirmed").astype(int)
+        return m
+
+    def retrain(self, min_labels: int = 10, min_each: int = 3) -> dict:
+        m = self.verdict_rows()
+        n1 = int(m.label.sum()) if len(m) else 0
+        n0 = len(m) - n1
+        status = {"verdicts": len(m), "confirmed": n1, "false_alarm": n0,
+                  "needed": {"total": min_labels, "each": min_each}}
+        if len(m) < min_labels or n1 < min_each or n0 < min_each:
+            return {**status, "trained": False,
+                    "message": f"Need at least {min_labels} house verdicts with {min_each} of each kind "
+                               f"(have {n1} confirmed, {n0} false alarms)."}
+        cols = [c for c in self.features.columns if c not in ("house_id", "day")]
+        ft = FeedbackTrainer(cols, self.base_sched.ml_prob.to_numpy(), min_labels=min_labels,
+                             min_each=min_each).fit(m[cols], m.label, m.ml_prob)
+        di = self.day_index
+        today = self.days[di] if di >= 0 else ""
+        sched = self.sched.copy().reset_index(drop=True)
+        fut = sched.day > today
+        base = self.base_sched[["house_id", "day", "ml_prob"]].rename(columns={"ml_prob": "base_prob"})
+        f = sched[fut][["house_id", "day"]].merge(base, on=["house_id", "day"], how="left").merge(
+            self.features, on=["house_id", "day"], how="left")
+        # few verdicts = small say: blend the feedback model with the base model,
+        # giving it more weight as verdicts build up (at most half)
+        w = min(0.5, len(m) / (len(m) + 40))
+        base_p = f.base_prob.to_numpy()
+        new = (1 - w) * base_p + w * ft.predict(f[cols], base_p)
+        before = sched.loc[fut, "ml_prob"].to_numpy()
+        old_alert = sched.alert.copy()
+        sched.loc[fut, "ml_prob"] = new
+        bands = json.loads(get_kv(self.con, "risk_bands", '{"amber": 0.5, "red": 0.7}'))
+        for day in sched.loc[fut, "day"].unique():
+            i = sched.index[sched.day == day]
+            d = self.days.index(day)
+            recent = self.state.iloc[:, max(0, d - 6): d + 1]
+            leaking = set(recent.index[(recent == 2).any(axis=1)])
+            fz = fuse(sched.loc[i].set_index("house_id").ml_prob, self.hseg, leaking)
+            sched.loc[i, "fused"] = sched.loc[i, "house_id"].map(fz.fused).to_numpy()
+            sched.loc[i, "risk"] = [risk_level(x, bands["amber"], bands["red"]) for x in sched.loc[i, "fused"]]
+        sched["alert"] = alert_rule(sched, self.state, self.hseg, bands["amber"])
+        sched.loc[~fut, "alert"] = old_alert[~fut]
+        if self.adjusted_path:
+            sched.to_parquet(self.adjusted_path)
+        info = {**status, "trained": True, "trained_on_day": today or None,
+                "future_alerts_before": int(old_alert[fut].sum()),
+                "future_alerts_after": int(sched.loc[fut, "alert"].sum()),
+                "feedback_weight": round(w, 2),
+                "mean_score_change": float(np.mean(new - before)) if len(new) else 0.0}
+        set_kv(self.con, "feedback_model", json.dumps(info))
+        self.con.commit()
+        self._use(sched)
+        return {**info, "message": f"Retrained on {len(m)} verdicts. Weeks from now on are re-scored."}
 
     def house_seg(self, house: str) -> str:
         return self.con.execute("SELECT segment_id FROM houses WHERE id=?", (house,)).fetchone()["segment_id"]
