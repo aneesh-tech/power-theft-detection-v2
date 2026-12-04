@@ -33,6 +33,20 @@ CN_HOLIDAYS = [
 ]
 
 
+# Karnataka festivals used by the simulated Bengaluru area (source:
+# officeholidays.com Karnataka 2026 list; verify against the official
+# Karnataka government notification before a public demo).
+KA_FESTIVALS = [
+    ("2025-12-25", "2025-12-25", "Christmas"),
+    ("2026-01-14", "2026-01-14", "Sankranti"),
+    ("2026-03-19", "2026-03-19", "Ugadi"),
+    ("2026-09-14", "2026-09-14", "Ganesh Chaturthi"),
+    ("2026-10-20", "2026-10-20", "Ayudha Puja / Vijayadashami"),
+    ("2026-11-01", "2026-11-01", "Kannada Rajyotsava"),
+    ("2026-11-08", "2026-11-09", "Deepavali"),
+]
+
+
 def holiday_frame(periods=CN_HOLIDAYS) -> pd.DataFrame:
     rows = []
     for start, end, name in periods:

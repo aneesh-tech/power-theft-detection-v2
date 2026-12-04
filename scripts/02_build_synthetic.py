@@ -26,17 +26,19 @@ def main() -> None:
     days = honest.columns.drop(["FLAG", "split"])
     hol = calendar_features(pd.DatetimeIndex(pd.to_datetime(days)))["is_holiday"].to_numpy().astype(bool)
 
-    series_parts, meta_parts = [], []
+    series_parts, meta_parts, true_parts = [], [], []
     for i, s in enumerate(["train", "val", "test"]):
         part = honest[honest.split == s][days]
         cfg = InjectConfig(seed=100 + i)
-        series, meta = build_synthetic(part, cfg, holiday_mask=hol)
+        series, meta, true = build_synthetic(part, cfg, holiday_mask=hol, return_true=True)
+        true_parts.append(true)
         meta.insert(0, "split", s)
         series_parts.append(series)
         meta_parts.append(meta)
     series = pd.concat(series_parts)
     meta = pd.concat(meta_parts)
     series.to_parquet(proc / "synthetic.parquet")
+    pd.concat(true_parts).to_parquet(proc / "synthetic_true.parquet")
     meta.to_parquet(proc / "synthetic_meta.parquet")
 
     stats = {

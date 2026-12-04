@@ -147,16 +147,20 @@ def build_synthetic(
     honest: pd.DataFrame,
     cfg: InjectConfig,
     holiday_mask: np.ndarray | None = None,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return_true: bool = False,
+):
     """Inject theft and benign events into honest customers.
 
-    Returns (series, meta). ``series`` has the same shape as ``honest``.
+    Returns (series, meta), or (series, meta, true_usage) with return_true.
+    ``series`` is what the meter reports; ``true_usage`` is what the house
+    really used (benign events included, theft not applied).
     ``meta`` has one row per customer: label, theft_type, theft_start,
     theft_end, intensity, events.
     """
     rng = np.random.default_rng(cfg.seed)
     X = honest.to_numpy(dtype=float)
     out = np.empty_like(X)
+    true_out = np.empty_like(X)
     rows = []
     for i in range(len(X)):
         x = X[i]
@@ -169,6 +173,7 @@ def build_synthetic(
         if rng.random() < cfg.vacation_prob:
             x, ev = apply_vacation(x, rng)
             events += ev
+        true_out[i] = np.clip(x, 0, None)
         info = {"label": 0, "theft_type": "none", "theft_start": -1, "theft_end": -1, "intensity": 0.0}
         if rng.random() < cfg.theft_share and x.sum() > 0:
             kind = cfg.types[int(rng.integers(0, len(cfg.types)))]
@@ -179,4 +184,6 @@ def build_synthetic(
         rows.append(info)
     series = pd.DataFrame(out, index=honest.index, columns=honest.columns)
     meta = pd.DataFrame(rows, index=honest.index)
+    if return_true:
+        return series, meta, pd.DataFrame(true_out, index=honest.index, columns=honest.columns)
     return series, meta

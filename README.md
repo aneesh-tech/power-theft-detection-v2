@@ -31,6 +31,7 @@ python scripts/03_plot_examples.py      # sanity-check figure
 python scripts/10_train_eval.py         # train + evaluate all models (~4 min on CPU)
 python scripts/11_results_report.py     # write reports/RESULTS.md
 python scripts/20_explain_and_type.py   # reasons per alert + theft type classifier
+python scripts/30_simulate.py           # simulated Bengaluru area + energy balance + fusion
 python -m pytest -q
 ```
 
@@ -44,6 +45,8 @@ src/ptd/features.py        theft-shaped features with plain-English names
 src/ptd/metrics.py         AUC, PR-AUC, MAP@k, precision/recall, false alarm rate
 src/ptd/models/cnn.py      Wide & Deep CNN on the 52 x 7 weekly matrix
 src/ptd/explain.py         TreeSHAP reasons turned into sentences, risk bands
+src/ptd/sim/area.py        simulated transformers, line segments, houses, hooks and occasions
+src/ptd/balance.py         energy-balance leak detection and fusion with the ML score
 scripts/                   numbered pipeline steps
 tests/                     unit tests
 reports/                   data report and figures

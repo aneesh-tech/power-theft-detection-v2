@@ -89,3 +89,22 @@ def test_sentences_read_well():
     assert "swung up" in sentence("peer_ratio_drop", -0.4, 0.0, row)
     assert sentence("unknown_feature", 1.0, 2.0, row).startswith("Unknown_feature")
     assert risk_level(0.9, 0.5, 0.6) == "High" and risk_level(0.55, 0.5, 0.6) == "Medium" and risk_level(0.1, 0.5, 0.6) == "Low"
+
+
+def test_energy_balance_hook_vs_party():
+    from ptd.balance import detect, segment_loss
+
+    rng = np.random.default_rng(9)
+    days = pd.date_range("2025-11-03", periods=200)
+    houses = pd.DataFrame(rng.uniform(5, 10, (20, 200)), index=[f"h{i}" for i in range(20)], columns=days)
+    seg = pd.Series(["A"] * 10 + ["B"] * 10, index=houses.index)
+    houses.loc["h3", days[100:103]] *= 3  # party on segment A: metered
+    true = houses.groupby(seg.to_numpy()).sum()
+    feeder = true * (1.05 + rng.normal(0, 0.003, true.shape))
+    feeder.loc["B", days[120:170]] += true.loc["B"].mean() * 0.2  # hidden hook on B
+    loss = segment_loss(feeder, houses, seg)
+    _, state, events = detect(loss)
+    kinds = {(e["segment_id"], e["kind"]) for e in events}
+    assert ("B", "sustained_leak") in kinds
+    assert not any(e["segment_id"] == "A" for e in events)
+    assert state.loc["B", days[130]] == 2
