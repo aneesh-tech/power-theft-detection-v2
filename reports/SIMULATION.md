@@ -65,3 +65,22 @@ Top 10 houses after fusion:
 | TF4-S1-H10 | TF4-S1 | 0.71 | yes | 0.81 | honest |
 | TF2-S1-H09 | TF2-S1 | 0.71 | yes | 0.81 | meter_tamper |
 | TF1-S2-H04 | TF1-S2 | 0.68 | yes | 0.79 | meter_tamper |
+
+
+## Live replay (what the dashboard actually raises)
+
+The backend replays the year day by day. The live model scores each house weekly on the data seen so far
+(it was trained on partial histories, see `scripts/12_train_live_model.py`), and a house alert needs
+persistence: very sure for 4 weeks in a row, or among the 2 most suspicious houses on a leaking line for 2 weeks.
+
+| Alert type | Count |
+|---|---|
+| house_theft | 24 |
+| segment_leak | 6 |
+| short_leak | 6 |
+
+- House theft alerts: **7 of 10** tampering houses caught,
+  plus 17 honest houses sent for inspection (about 71%
+  of house alerts are false alarms, against a base rate of 8% thieves).
+- Line leak alerts (High): TF4-S3 on 2025-12-03, TF4-S1 on 2026-02-02, TF1-S1 on 2026-04-23, TF1-S2 on 2026-05-09, TF2-S1 on 2026-05-21, TF4-S2 on 2026-06-20. 6 of 6 are on lines with real theft.
+- Short-term leak digests (Low): TF4-S3 on 2025-11-17, TF4-S3 on 2025-11-24, TF2-S3 on 2026-01-13, TF3-S1 on 2026-04-01, TF4-S3 on 2026-07-01, TF3-S3 on 2026-10-24.
